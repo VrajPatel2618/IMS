@@ -26,6 +26,9 @@
             <a href="{% url 'dashboard' %}" class="nav-item active" id="nav-dash">
                 <i class="fa fa-gauge-high"></i> <span>Dashboard</span>
             </a>
+            <a href="{% url 'pos_billing' %}" class="nav-item" id="nav-pos">
+                <i class="fa fa-dolly"></i> <span>Issue Stock</span>
+            </a>
             <a href="{% url 'product_list' %}" class="nav-item" id="nav-products">
                 <i class="fa fa-boxes-stacked"></i> <span>Products</span>
             </a>
@@ -45,6 +48,9 @@
                     <div class="user-role">{% if request.user.is_superuser %}Admin{% else %}Staff{% endif %}</div>
                 </div>
             </div>
+            <a href="{% url 'change_password' %}" class="logout-btn" style="color: #94a3b8; background: transparent; border: 1px solid #334155; margin-right: 0.5rem;" title="Change Password">
+                <i class="fa fa-key"></i>
+            </a>
             <a href="{% url 'logout' %}" class="logout-btn" title="Logout">
                 <i class="fa fa-sign-out-alt"></i>
             </a>
@@ -256,6 +262,45 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+            </div>
+
+            <!-- Low Stock Panel -->
+            <div class="panel" style="margin-top: 1.5rem;">
+                <div class="panel-header">
+                    <h3><i class="fa fa-triangle-exclamation" style="color: #ef4444;"></i> Low Stock Reorder List (Action Required)</h3>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Product Name</th>
+                                <th>Category</th>
+                                <th>Current Quantity</th>
+                                <th>Supplier / Company</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for product in low_stock %}
+                            <tr style="background: rgba(239, 68, 68, 0.05);">
+                                <td><b>{{ product.product_name }}</b></td>
+                                <td>{{ product.category.name|default:"—" }}</td>
+                                <td>
+                                    <span class="qty-badge {% if product.quantity <= 0 %}qty-low{% else %}qty-mid{% endif %}" style="font-size: 1rem; padding: 0.2rem 0.5rem;">
+                                        {{ product.quantity }}
+                                    </span>
+                                </td>
+                                <td>{{ product.company_name|default:"—" }}</td>
+                                <td>
+                                    <a href="{% url 'product_edit' product.pk %}" class="btn-primary btn-sm" style="background:#3b82f6;"><i class="fa fa-plus"></i> Restock</a>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="5" class="empty-row" style="color: #10b981;"><i class="fa fa-check-circle"></i> All products are adequately stocked!</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
             </div>
 

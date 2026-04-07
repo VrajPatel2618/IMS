@@ -17,6 +17,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'core',
+    'axes',
 ]
 
 MIDDLEWARE = [
@@ -27,6 +28,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'axes.middleware.AxesMiddleware',
 ]
 
 ROOT_URLCONF = 'padmani_stores.urls'
@@ -84,4 +86,18 @@ LOGOUT_REDIRECT_URL = '/'
 # Excel files directory
 EXCEL_DIR = BASE_DIR / 'excel_data'
 
-SESSION_COOKIE_AGE = 86400  # 24 hours
+# Session Security
+SESSION_COOKIE_AGE = 1800  # 30 mins
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Authentication Backends for Axes
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesStandaloneBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# Axes (Brute force protection) Configuration
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = 1  # 1 hour
+AXES_RESET_ON_SUCCESS = True
+AXES_LOCKOUT_TEMPLATE = 'core/lockout.html'

@@ -8,6 +8,7 @@ urlpatterns = [
     # Auth
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
+    path('change-password/', views.change_password, name='change_password'),
 
     # Dashboard
     path('dashboard/', views.dashboard, name='dashboard'),
@@ -20,6 +21,11 @@ urlpatterns = [
 
     # AI Command
     path('ai/command/', views.ai_command, name='ai_command'),
+
+    # POS / Billing
+    path('pos/', views.pos_billing, name='pos_billing'),
+    path('pos/checkout/', views.pos_checkout, name='pos_checkout'),
+    path('invoice/<int:invoice_id>/print/', views.print_invoice, name='print_invoice'),
 
     # Reports
     path('reports/', views.reports, name='reports'),

@@ -5,7 +5,7 @@ Creates shops, admin user, owners, and staff.
 
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
-from core.models import Shop, UserProfile, Product
+from core.models import Shop, UserProfile, Product, Category
 
 
 class Command(BaseCommand):
@@ -40,37 +40,47 @@ class Command(BaseCommand):
         # ── Unnati — Staff ────────────────────────────
         self._create_user('Rohan', 'vrajp2800@gmail.com', 'rohan@2625', unnati, 'staff')
 
-        # ── Sample Products for Rang Sagar ────────────
+        # ── Categories & Products for Rang Sagar (Paint) ────────────
+        rang_cats = {}
+        for c in ['Interior Paint', 'Exterior Paint', 'Primer', 'Tools', 'Thinner']:
+            cat, _ = Category.objects.get_or_create(shop=rang, name=c)
+            rang_cats[c] = cat
+
         rang_products = [
-            ('Lux Soap', 'HUL', 100, 18, 25),
-            ('Dove Soap', 'HUL', 80, 35, 45),
-            ('Colgate Paste', 'Colgate', 60, 45, 60),
-            ('Sunsilk Shampoo', 'HUL', 40, 80, 110),
-            ('Fair & Lovely', 'HUL', 50, 55, 75),
+            ('Asian Paints Royale (1L)', 'Asian Paints', 100, 450, 500, rang_cats['Interior Paint']),
+            ('Nerolac Excel (4L)', 'Nerolac', 50, 1200, 1350, rang_cats['Exterior Paint']),
+            ('Berger Primer (1L)', 'Berger', 60, 200, 240, rang_cats['Primer']),
+            ('Paint Brush (4 inch)', 'Generic', 150, 40, 60, rang_cats['Tools']),
+            ('NC Thinner (500ml)', 'Generic', 200, 50, 80, rang_cats['Thinner']),
         ]
-        for pname, comp, qty, buy, sell in rang_products:
+        for pname, comp, qty, buy, sell, cat in rang_products:
             p, created = Product.objects.get_or_create(
                 shop=rang, product_name=pname,
-                defaults={'company_name': comp, 'quantity': qty, 'buy_price': buy, 'sell_price': sell}
+                defaults={'category': cat, 'company_name': comp, 'quantity': qty, 'buy_price': buy, 'sell_price': sell}
             )
             if created:
-                self.stdout.write(f'  📦 {pname} → {rang.name}')
+                self.stdout.write(f'  🎨 {pname} → {rang.name}')
 
-        # ── Sample Products for Unnati ─────────────────
+        # ── Categories & Products for Unnati (Hardware) ─────────────────
+        unnati_cats = {}
+        for c in ['Building Materials', 'Plumbing', 'Electrical', 'Fasteners', 'Tools']:
+            cat, _ = Category.objects.get_or_create(shop=unnati, name=c)
+            unnati_cats[c] = cat
+
         unnati_products = [
-            ('Tata Salt', 'Tata', 200, 18, 22),
-            ('Ariel Detergent', 'P&G', 50, 120, 155),
-            ('Maggi Noodles', 'Nestle', 150, 12, 15),
-            ('Amul Butter', 'Amul', 30, 50, 65),
-            ('Britannia Biscuits', 'Britannia', 100, 20, 25),
+            ('Portland Cement (50kg)', 'Ambuja', 200, 320, 380, unnati_cats['Building Materials']),
+            ('PVC Pipe 1" (3m)', 'Astral', 150, 120, 160, unnati_cats['Plumbing']),
+            ('Copper Wire 1.5sqmm (90m)', 'Polycab', 50, 900, 1100, unnati_cats['Electrical']),
+            ('Steel Screws 2" (Box)', 'Generic', 300, 40, 65, unnati_cats['Fasteners']),
+            ('Claw Hammer', 'Taparia', 80, 150, 220, unnati_cats['Tools']),
         ]
-        for pname, comp, qty, buy, sell in unnati_products:
+        for pname, comp, qty, buy, sell, cat in unnati_products:
             p, created = Product.objects.get_or_create(
                 shop=unnati, product_name=pname,
-                defaults={'company_name': comp, 'quantity': qty, 'buy_price': buy, 'sell_price': sell}
+                defaults={'category': cat, 'company_name': comp, 'quantity': qty, 'buy_price': buy, 'sell_price': sell}
             )
             if created:
-                self.stdout.write(f'  📦 {pname} → {unnati.name}')
+                self.stdout.write(f'  🔩 {pname} → {unnati.name}')
 
         # ── Summary ───────────────────────────────────
         self.stdout.write('')

@@ -5,6 +5,8 @@ from datetime import date, datetime
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib import messages
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST, require_GET
@@ -13,7 +15,7 @@ from django.utils import timezone
 from django.db.models import Sum, Count, Q
 from django.utils.decorators import method_decorator
 
-from .models import Shop, UserProfile, Product, Transaction, AICommandLog
+from .models import Shop, UserProfile, Product, Transaction, AICommandLog, Category, Invoice, InvoiceItem
 from .ai_parser import parse_command, generate_report_response
 from .excel_handler import sync_products_to_excel, sync_transactions_to_excel, export_daily_report_excel
 
@@ -133,6 +135,30 @@ def logout_view(request):
     return redirect('select_shop')
 
 
+@login_required
+@shop_required
+def change_password(request):
+    shop = get_selected_shop(request)
+    if request.method == 'POST':
+        form = PasswordChangeForm(request.user, request.POST)
+        if form.is_valid():
+            user = form.save()
+            update_session_auth_hash(request, user)  # Keep logged in
+            messages.success(request, 'Your password was successfully updated!')
+            return redirect('dashboard')
+        else:
+            messages.error(request, 'Please correct the error below.')
+    else:
+        form = PasswordChangeForm(request.user)
+    
+    return render(request, 'core/change_password.html', {
+        'form': form,
+        'shop': shop,
+        'can_edit': can_edit_stock(request),
+        'user_role': get_user_role(request)
+    })
+
+
 # ─── Dashboard ───────────────────────────────────────────────────────────────
 
 @login_required
@@ -200,6 +226,7 @@ def product_list(request):
 @owner_required
 def product_add(request):
     shop = get_selected_shop(request)
+    categories = Category.objects.filter(shop=shop)
 
     if request.method == 'POST':
         product_name = request.POST.get('product_name', '').strip()
@@ -207,6 +234,11 @@ def product_add(request):
         quantity = request.POST.get('quantity', 0)
         buy_price = request.POST.get('buy_price', 0)
         sell_price = request.POST.get('sell_price', 0)
+        category_id = request.POST.get('category_id')
+
+        category = None
+        if category_id:
+            category = get_object_or_404(Category, pk=category_id, shop=shop)
 
         if not product_name:
             messages.error(request, 'Product name is required.')
@@ -214,6 +246,7 @@ def product_add(request):
             product, created = Product.objects.get_or_create(
                 shop=shop, product_name=product_name,
                 defaults={
+                    'category': category,
                     'company_name': company_name,
                     'quantity': quantity,
                     'buy_price': buy_price,
@@ -221,6 +254,7 @@ def product_add(request):
                 }
             )
             if not created:
+                product.category = category
                 product.company_name = company_name
                 product.quantity = quantity
                 product.buy_price = buy_price
@@ -233,7 +267,13 @@ def product_add(request):
             sync_products_to_excel(shop)
             return redirect('product_list')
 
-    return render(request, 'core/product_form.html', {'shop': shop, 'product': None})
+    return render(request, 'core/product_form.html', {
+        'shop': shop, 
+        'product': None, 
+        'categories': categories,
+        'can_edit': can_edit_stock(request),
+        'user_role': get_user_role(request)
+    })
 
 
 @login_required
@@ -242,6 +282,7 @@ def product_add(request):
 def product_edit(request, pk):
     shop = get_selected_shop(request)
     product = get_object_or_404(Product, pk=pk, shop=shop)
+    categories = Category.objects.filter(shop=shop)
 
     if request.method == 'POST':
         product.product_name = request.POST.get('product_name', product.product_name).strip()
@@ -249,12 +290,25 @@ def product_edit(request, pk):
         product.quantity = request.POST.get('quantity', product.quantity)
         product.buy_price = request.POST.get('buy_price', product.buy_price)
         product.sell_price = request.POST.get('sell_price', product.sell_price)
+        
+        category_id = request.POST.get('category_id')
+        if category_id:
+            product.category = get_object_or_404(Category, pk=category_id, shop=shop)
+        else:
+            product.category = None
+
         product.save()
         sync_products_to_excel(shop)
         messages.success(request, f'Product "{product.product_name}" updated.')
         return redirect('product_list')
 
-    return render(request, 'core/product_form.html', {'shop': shop, 'product': product})
+    return render(request, 'core/product_form.html', {
+        'shop': shop, 
+        'product': product,
+        'categories': categories,
+        'can_edit': can_edit_stock(request),
+        'user_role': get_user_role(request)
+    })
 
 
 @login_required
@@ -549,4 +603,112 @@ def api_stats(request):
         'today_sales': total_sales,
         'low_stock_count': low_stock_count,
         'total_inventory_value': total_inv_value,
+    })
+
+
+# ─── POS & Billing ──────────────────────────────────────────────────────────
+
+@login_required
+@shop_required
+def pos_billing(request):
+    """Render the Point of Sale interface."""
+    shop = get_selected_shop(request)
+    products = Product.objects.filter(shop=shop).order_by('product_name')
+    return render(request, 'core/pos.html', {
+        'shop': shop,
+        'products': products,
+        'can_edit': can_edit_stock(request),
+        'user_role': get_user_role(request),
+    })
+
+@login_required
+@shop_required
+@owner_required
+@require_POST
+def pos_checkout(request):
+    """Process a POS checkout, creating an Invoice and Transactions."""
+    shop = get_selected_shop(request)
+    try:
+        data = json.loads(request.body)
+        items = data.get('items', [])
+        customer_name = data.get('customer_name', '')
+        customer_phone = data.get('customer_phone', '')
+        
+        if not items:
+            return JsonResponse({'success': False, 'error': 'Cart is empty.'})
+
+        # Calculate total and validate stock
+        total_amount = Decimal('0.00')
+        product_updates = []
+        for item in items:
+            product = get_object_or_404(Product, pk=item['product_id'], shop=shop)
+            qty = Decimal(str(item['quantity']))
+            if qty <= 0:
+                continue
+            if product.quantity < qty:
+                return JsonResponse({'success': False, 'error': f'Not enough stock for {product.product_name}'})
+            
+            price = product.sell_price
+            total_amount += qty * price
+            product_updates.append({'product': product, 'qty': qty, 'price': price})
+
+        # Create Invoice
+        invoice = Invoice.objects.create(
+            shop=shop,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            total_amount=total_amount,
+            created_by=request.user
+        )
+
+        transactions_to_create = []
+        for update in product_updates:
+            product = update['product']
+            qty = update['qty']
+            price = update['price']
+            
+            # Deduct stock
+            product.quantity -= qty
+            product.save()
+
+            # Create InvoiceItem
+            InvoiceItem.objects.create(
+                invoice=invoice,
+                product=product,
+                quantity=qty,
+                price_at_time_of_sale=price
+            )
+
+            # Create Transaction so it appears in standard reports
+            transactions_to_create.append(Transaction(
+                shop=shop,
+                product=product,
+                transaction_type='SELL',
+                quantity=qty,
+                price=price,
+                notes=f'Invoice #{invoice.id}',
+                created_by=request.user
+            ))
+
+        Transaction.objects.bulk_create(transactions_to_create)
+
+        # Sync Excel
+        sync_products_to_excel(shop)
+        sync_transactions_to_excel(shop)
+
+        return JsonResponse({'success': True, 'invoice_id': invoice.id})
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)})
+
+@login_required
+@shop_required
+def print_invoice(request, invoice_id):
+    """Render a printable HTML invoice."""
+    shop = get_selected_shop(request)
+    invoice = get_object_or_404(Invoice, pk=invoice_id, shop=shop)
+    items = invoice.items.all()
+    return render(request, 'core/invoice_print.html', {
+        'shop': shop,
+        'invoice': invoice,
+        'items': items
     })
