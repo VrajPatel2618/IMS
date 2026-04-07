@@ -1,0 +1,329 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard — {{ shop.name }}{% endblock %}
+
+{% block body %}
+{% load static %}
+<div class="app-layout">
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <div class="sidebar-logo">
+                <i class="fa fa-store"></i>
+            </div>
+            <div>
+                <div class="sidebar-title">Padmani</div>
+                <div class="sidebar-sub">Stores</div>
+            </div>
+        </div>
+
+        <div class="shop-indicator {% if shop.slug == 'rang_sagar' %}si-rang{% else %}si-unnati{% endif %}">
+            <i class="fa {% if shop.slug == 'rang_sagar' %}fa-palette{% else %}fa-leaf{% endif %}"></i>
+            {{ shop.name }}
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="{% url 'dashboard' %}" class="nav-item active" id="nav-dash">
+                <i class="fa fa-gauge-high"></i> <span>Dashboard</span>
+            </a>
+            <a href="{% url 'product_list' %}" class="nav-item" id="nav-products">
+                <i class="fa fa-boxes-stacked"></i> <span>Products</span>
+            </a>
+            <a href="{% url 'reports' %}" class="nav-item" id="nav-reports">
+                <i class="fa fa-chart-bar"></i> <span>Reports</span>
+            </a>
+            <a href="{% url 'download_excel' %}" class="nav-item" id="nav-excel">
+                <i class="fa fa-file-excel"></i> <span>Sync Excel</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-info">
+                <div class="user-avatar">{{ request.user.username|first|upper }}</div>
+                <div>
+                    <div class="user-name">{{ request.user.username }}</div>
+                    <div class="user-role">{% if request.user.is_superuser %}Admin{% else %}Staff{% endif %}</div>
+                </div>
+            </div>
+            <a href="{% url 'logout' %}" class="logout-btn" title="Logout">
+                <i class="fa fa-sign-out-alt"></i>
+            </a>
+        </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main-content" id="mainContent">
+
+        <!-- Top bar -->
+        <header class="topbar">
+            <button class="menu-toggle" id="menuToggle" onclick="toggleSidebar()">
+                <i class="fa fa-bars"></i>
+            </button>
+            <div class="topbar-title">
+                <h2>Dashboard</h2>
+                <span class="topbar-date">{{ today|date:"D, d M Y" }}</span>
+            </div>
+            <div class="topbar-actions">
+            {% if can_edit %}
+            <a href="{% url 'product_add' %}" class="btn-primary btn-sm">
+                <i class="fa fa-plus"></i> Add Product
+            </a>
+            {% else %}
+            <span class="role-badge badge-staff"><i class="fa fa-eye"></i> View Only</span>
+            {% endif %}
+        </div>
+        </header>
+
+        <div class="page-content">
+
+            <!-- Stats Cards -->
+            <div class="stats-grid">
+                <div class="stat-card stat-blue">
+                    <div class="stat-icon"><i class="fa fa-boxes-stacked"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Total Products</span>
+                        <span class="stat-value" id="statProducts">{{ total_products }}</span>
+                    </div>
+                </div>
+                <div class="stat-card stat-green">
+                    <div class="stat-icon"><i class="fa fa-indian-rupee-sign"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Today's Sales</span>
+                        <span class="stat-value" id="statSales">₹{{ today_sales.amount|default:0|floatformat:0 }}</span>
+                    </div>
+                </div>
+                <div class="stat-card stat-purple">
+                    <div class="stat-icon"><i class="fa fa-warehouse"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Inventory Value</span>
+                        <span class="stat-value">₹{{ total_inventory_value|floatformat:0 }}</span>
+                    </div>
+                </div>
+                <div class="stat-card stat-red">
+                    <div class="stat-icon"><i class="fa fa-triangle-exclamation"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Low Stock Items</span>
+                        <span class="stat-value">{{ low_stock.count }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI Command Panel -->
+            <div class="ai-panel">
+                <div class="ai-header">
+                    <div class="ai-title">
+                        <div class="ai-pulse"></div>
+                        <i class="fa fa-robot"></i>
+                        <span>AI Command Center</span>
+                    </div>
+                        <div class="ai-hint">{% if can_edit %}Try: "Add 20 Lux soap at 18" or "Sold 5 Dove at 25" or "Show stock report"{% else %}You can query stock: "Show stock report" or "How many Lux soap?" (Staff cannot add/sell){% endif %}</div>
+                </div>
+
+                <div class="ai-input-row">
+                    <div class="ai-input-wrap">
+                        <i class="fa fa-microchip ai-input-icon"></i>
+                        <input type="text" id="aiCommandInput" class="ai-input"
+                               placeholder="Type your command in plain English..."
+                               autocomplete="off">
+                    </div>
+                    <button class="btn-ai" id="aiSendBtn" onclick="sendAICommand()">
+                        <i class="fa fa-paper-plane"></i>
+                        <span>Send</span>
+                    </button>
+                </div>
+
+                <!-- Quick commands -->
+                <div class="quick-cmds">
+                    <span class="quick-label">Quick:</span>
+                    <button class="quick-btn" onclick="setCmd('Show stock report')">📊 Stock Report</button>
+                    <button class="quick-btn" onclick="setCmd('How much stock left?')">📦 Stock Query</button>
+                    <button class="quick-btn" onclick="setCmd('Add 10 ')">➕ Add Stock</button>
+                    <button class="quick-btn" onclick="setCmd('Sold 5 ')">💰 Record Sale</button>
+                </div>
+
+                <!-- AI Response -->
+                <div id="aiResponse" class="ai-response hidden">
+                    <div class="ai-resp-header">
+                        <i class="fa fa-robot"></i> AI Response
+                    </div>
+                    <pre id="aiResponseText" class="ai-resp-text"></pre>
+                </div>
+
+                <!-- Command History -->
+                {% if ai_logs %}
+                <div class="ai-history">
+                    <div class="ai-hist-title"><i class="fa fa-clock-rotate-left"></i> Recent Commands</div>
+                    <div class="ai-hist-list">
+                        {% for log in ai_logs %}
+                        <div class="hist-item {% if log.success %}hist-ok{% else %}hist-err{% endif %}"
+                             onclick="setCmd('{{ log.command_text }}')">
+                            <span class="hist-intent">{{ log.parsed_intent }}</span>
+                            <span class="hist-cmd">{{ log.command_text }}</span>
+                            <span class="hist-time">{{ log.created_at|date:"H:i" }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="two-col">
+                <!-- Product Table -->
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa fa-boxes-stacked"></i> Stock Inventory</h3>
+                        <a href="{% url 'product_list' %}" class="btn-outline btn-sm">View All</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Product</th>
+                                    <th>Qty</th>
+                                    <th>Buy ₹</th>
+                                    <th>Sell ₹</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productTableBody">
+                                {% for product in products %}
+                                <tr>
+                                    <td>
+                                        <div class="product-cell">
+                                            <div class="product-icon">{{ product.product_name|first|upper }}</div>
+                                            <div>
+                                                <div class="product-name">{{ product.product_name }}</div>
+                                                {% if product.company_name %}
+                                                <div class="product-company">{{ product.company_name }}</div>
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td><span class="qty-badge {% if product.quantity <= 5 %}qty-low{% elif product.quantity <= 20 %}qty-mid{% else %}qty-ok{% endif %}">{{ product.quantity }}</span></td>
+                                    <td>₹{{ product.buy_price }}</td>
+                                    <td>₹{{ product.sell_price }}</td>
+                                    <td>
+                                        {% if product.quantity == 0 %}
+                                        <span class="status-badge st-out">Out</span>
+                                        {% elif product.quantity <= 5 %}
+                                        <span class="status-badge st-low">Low</span>
+                                        {% else %}
+                                        <span class="status-badge st-ok">OK</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="5" class="empty-row">No products yet. Add using AI or <a href="{% url 'product_add' %}">manual form</a>.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Recent Transactions -->
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa fa-receipt"></i> Recent Transactions</h3>
+                        <a href="{% url 'reports' %}" class="btn-outline btn-sm">Reports</a>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Product</th>
+                                    <th>Type</th>
+                                    <th>Qty</th>
+                                    <th>Amount</th>
+                                    <th>Time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for txn in recent_transactions %}
+                                <tr>
+                                    <td class="txn-product">{{ txn.product.product_name }}</td>
+                                    <td>
+                                        <span class="type-badge {% if txn.transaction_type == 'SELL' %}type-sell{% else %}type-buy{% endif %}">
+                                            {% if txn.transaction_type == 'SELL' %}↗ SELL{% else %}↙ BUY{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>{{ txn.quantity }}</td>
+                                    <td>₹{{ txn.total_amount|floatformat:2 }}</td>
+                                    <td class="txn-time">{{ txn.date|date:"d/m H:i" }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="5" class="empty-row">No transactions yet.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div><!-- end page-content -->
+    </main>
+</div>
+
+<script>
+const CSRF_TOKEN = '{{ csrf_token }}';
+
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('sidebar-open');
+    document.getElementById('mainContent').classList.toggle('ml-open');
+}
+
+function setCmd(text) {
+    const input = document.getElementById('aiCommandInput');
+    input.value = text;
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+}
+
+async function sendAICommand() {
+    const input = document.getElementById('aiCommandInput');
+    const btn = document.getElementById('aiSendBtn');
+    const respDiv = document.getElementById('aiResponse');
+    const respText = document.getElementById('aiResponseText');
+    const cmd = input.value.trim();
+
+    if (!cmd) { input.focus(); return; }
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i>';
+    respDiv.classList.add('hidden');
+
+    try {
+        const res = await fetch('{% url "ai_command" %}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN,
+            },
+            body: JSON.stringify({ command: cmd }),
+        });
+        const data = await res.json();
+
+        respDiv.classList.remove('hidden');
+        respDiv.className = 'ai-response ' + (data.success ? 'resp-success' : 'resp-error');
+        respText.textContent = data.message || data.error;
+
+        if (data.success) {
+            input.value = '';
+            // Refresh page after short delay to show updated data
+            setTimeout(() => location.reload(), 1200);
+        }
+    } catch (e) {
+        respDiv.classList.remove('hidden');
+        respDiv.className = 'ai-response resp-error';
+        respText.textContent = 'Network error. Please try again.';
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa fa-paper-plane"></i><span>Send</span>';
+    }
+}
+
+// Enter key trigger
+document.getElementById('aiCommandInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') sendAICommand();
+});
+</script>
+{% endblock %}

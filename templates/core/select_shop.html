@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% block title %}Select Your Shop — Padmani Stores{% endblock %}
+
+{% block body %}
+<div class="auth-bg">
+    <div class="shop-select-wrapper">
+        <!-- Brand -->
+        <div class="brand-header">
+            <div class="brand-icon"><i class="fa fa-store"></i></div>
+            <h1 class="brand-name">Padmani Stores</h1>
+            <p class="brand-sub">AI-Powered Stock Management</p>
+        </div>
+
+        <div class="shop-card-container">
+            <h2 class="select-title">Choose Your Shop</h2>
+            <p class="select-sub">Select a shop to continue</p>
+
+            <form method="post" id="shopForm">
+                {% csrf_token %}
+                <div class="shop-grid">
+                    <!-- Rang Sagar -->
+                    <label class="shop-option" for="shop_rang">
+                        <input type="radio" name="shop" id="shop_rang" value="rang_sagar" required>
+                        <div class="shop-card" id="card_rang">
+                            <div class="shop-icon rang-icon">
+                                <i class="fa fa-palette"></i>
+                            </div>
+                            <div class="shop-ripple"></div>
+                            <h3>Rang Sagar</h3>
+                            <p>Colours & Beauty Store</p>
+                            <div class="shop-check"><i class="fa fa-check-circle"></i></div>
+                        </div>
+                    </label>
+
+                    <!-- Unnati -->
+                    <label class="shop-option" for="shop_unnati">
+                        <input type="radio" name="shop" id="shop_unnati" value="unnati" required>
+                        <div class="shop-card" id="card_unnati">
+                            <div class="shop-icon unnati-icon">
+                                <i class="fa fa-leaf"></i>
+                            </div>
+                            <div class="shop-ripple"></div>
+                            <h3>Unnati</h3>
+                            <p>General Merchandise</p>
+                            <div class="shop-check"><i class="fa fa-check-circle"></i></div>
+                        </div>
+                    </label>
+                </div>
+
+                <button type="submit" class="btn-primary btn-full" id="continueBtn" disabled>
+                    <i class="fa fa-arrow-right"></i> Continue to Login
+                </button>
+            </form>
+        </div>
+
+        <p class="footer-note">
+            <i class="fa fa-shield-halved"></i> Secure &amp; shop-isolated access
+        </p>
+    </div>
+</div>
+
+<script>
+const radios = document.querySelectorAll('input[name="shop"]');
+const btn = document.getElementById('continueBtn');
+radios.forEach(r => {
+    r.addEventListener('change', () => {
+        btn.disabled = false;
+        document.querySelectorAll('.shop-card').forEach(c => c.classList.remove('selected'));
+        const card = r.closest('.shop-option').querySelector('.shop-card');
+        card.classList.add('selected');
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+{% block title %}Products — {{ shop.name }}{% endblock %}
+
+{% block body %}
+{% load static %}
+<div class="app-layout">
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand">
+            <div class="sidebar-logo"><i class="fa fa-store"></i></div>
+            <div><div class="sidebar-title">Padmani</div><div class="sidebar-sub">Stores</div></div>
+        </div>
+        <div class="shop-indicator {% if shop.slug == 'rang_sagar' %}si-rang{% else %}si-unnati{% endif %}">
+            <i class="fa {% if shop.slug == 'rang_sagar' %}fa-palette{% else %}fa-leaf{% endif %}"></i> {{ shop.name }}
+        </div>
+        <nav class="sidebar-nav">
+            <a href="{% url 'dashboard' %}" class="nav-item"><i class="fa fa-gauge-high"></i> <span>Dashboard</span></a>
+            <a href="{% url 'product_list' %}" class="nav-item active"><i class="fa fa-boxes-stacked"></i> <span>Products</span></a>
+            <a href="{% url 'reports' %}" class="nav-item"><i class="fa fa-chart-bar"></i> <span>Reports</span></a>
+            <a href="{% url 'download_excel' %}" class="nav-item"><i class="fa fa-file-excel"></i> <span>Sync Excel</span></a>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="user-info">
+                <div class="user-avatar">{{ request.user.username|first|upper }}</div>
+                <div><div class="user-name">{{ request.user.username }}</div></div>
+            </div>
+            <a href="{% url 'logout' %}" class="logout-btn"><i class="fa fa-sign-out-alt"></i></a>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <button class="menu-toggle" onclick="document.getElementById('sidebar').classList.toggle('sidebar-open')">
+                <i class="fa fa-bars"></i>
+            </button>
+            <div class="topbar-title"><h2>Products</h2><span class="topbar-date">{{ shop.name }}</span></div>
+            <div class="topbar-actions">
+                {% if can_edit %}
+                <a href="{% url 'product_add' %}" class="btn-primary btn-sm"><i class="fa fa-plus"></i> Add Product</a>
+                {% else %}
+                <span class="role-badge badge-staff"><i class="fa fa-eye"></i> View Only</span>
+                {% endif %}
+            </div>
+        </header>
+
+        <div class="page-content">
+            <!-- Search bar -->
+            <div class="search-bar-wrap">
+                <i class="fa fa-search search-icon"></i>
+                <input type="text" id="searchInput" class="search-bar" placeholder="Search products..." oninput="filterTable()">
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h3><i class="fa fa-boxes-stacked"></i> All Products ({{ products.count }})</h3>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table" id="productTable">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Product Name</th>
+                                <th>Company</th>
+                                <th>Quantity</th>
+                                <th>Buy ₹</th>
+                                <th>Sell ₹</th>
+                                <th>Stock Value</th>
+                                <th>Status</th>
+                                {% if can_edit %}<th>Actions</th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for product in products %}
+                            <tr>
+                                <td class="row-num">{{ forloop.counter }}</td>
+                                <td>
+                                    <div class="product-cell">
+                                        <div class="product-icon">{{ product.product_name|first|upper }}</div>
+                                        <span class="product-name">{{ product.product_name }}</span>
+                                    </div>
+                                </td>
+                                <td>{{ product.company_name|default:"—" }}</td>
+                                <td><span class="qty-badge {% if product.quantity <= 5 %}qty-low{% elif product.quantity <= 20 %}qty-mid{% else %}qty-ok{% endif %}">{{ product.quantity }}</span></td>
+                                <td>₹{{ product.buy_price }}</td>
+                                <td>₹{{ product.sell_price }}</td>
+                                <td>₹{{ product.stock_value|floatformat:2 }}</td>
+                                <td>
+                                    {% if product.quantity == 0 %}<span class="status-badge st-out">Out of Stock</span>
+                                    {% elif product.quantity <= 5 %}<span class="status-badge st-low">Low Stock</span>
+                                    {% else %}<span class="status-badge st-ok">In Stock</span>{% endif %}
+                                </td>
+                                {% if can_edit %}
+                                <td class="action-cell">
+                                    <a href="{% url 'product_edit' product.pk %}" class="btn-icon btn-edit" title="Edit"><i class="fa fa-pen"></i></a>
+                                    <form method="post" action="{% url 'product_delete' product.pk %}" style="display:inline;" onsubmit="return confirm('Delete {{ product.product_name }}?')">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn-icon btn-del" title="Delete"><i class="fa fa-trash"></i></button>
+                                    </form>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="9" class="empty-row">No products found. <a href="{% url 'product_add' %}">Add one</a>.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script>
+function filterTable() {
+    const query = document.getElementById('searchInput').value.toLowerCase();
+    document.querySelectorAll('#productTable tbody tr').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(query) ? '' : 'none';
+    });
+}
+</script>
+{% endblock %}
