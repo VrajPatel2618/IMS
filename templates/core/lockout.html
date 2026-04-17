@@ -1,20 +1,53 @@
-{% extends "base.html" %}
+{% extends 'base.html' %}
 
 {% block content %}
-<div class="shop-grid" style="min-height: 80vh; display: flex; align-items: center; justify-content: center;">
-    <div class="shop-card" style="max-width: 500px; text-align: center; cursor: default;">
-        <div class="shop-icon" style="background: rgba(239, 68, 68, 0.2); color: #ef4444; width: 80px; height: 80px; margin: 0 auto 1.5rem;">
-            <i class="fa fa-lock" style="font-size: 2rem;"></i>
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <div class="auth-logo"><i class="fa fa-lock"></i></div>
+            <h1>Account Locked</h1>
+            <p>Too many failed login attempts.</p>
         </div>
-        <h2 style="font-weight: 700; color: #f8fafc; font-size: 1.5rem; margin-bottom: 1rem;">Account Locked</h2>
-        <p style="color: #94a3b8; line-height: 1.6; margin-bottom: 2rem;">
-            Too many failed login attempts have been made from your IP address. 
-            For security reasons, your account has been temporarily locked out. <br><br>
-            Please try again later.
-        </p>
-        <a href="{% url 'select_shop' %}" class="btn-primary" style="display: inline-block; width: 100%;">
-            Return to Home
-        </a>
+        
+        <div class="lockout-content" style="text-align: center; padding: 2rem 0;">
+            <p>For your security, access from this IP address has been temporarily blocked.</p>
+            <p>Please wait <strong>1 hour</strong> or contact the administrator to reset your account.</p>
+        </div>
+
+        <div class="auth-footer" style="text-align: center; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 1.5rem;">
+            <a href="{% url 'select_shop' %}" class="btn-outline btn-sm">Return Home</a>
+        </div>
     </div>
 </div>
+<style>
+.auth-wrapper {
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-dark);
+}
+.auth-card {
+    background: var(--bg-card);
+    padding: 3rem;
+    border-radius: 20px;
+    width: 100%;
+    max-width: 450px;
+    border: 1px solid var(--border-color);
+}
+.auth-logo {
+    width: 60px;
+    height: 60px;
+    background: #ef4444;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 1.5rem;
+    font-size: 1.5rem;
+    color: white;
+}
+.auth-header h1 { font-size: 1.5rem; text-align: center; margin-bottom: 0.5rem; }
+.auth-header p { text-align: center; color: var(--text-muted); }
+</style>
 {% endblock %}

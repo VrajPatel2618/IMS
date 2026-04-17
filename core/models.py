@@ -10,6 +10,8 @@ class Shop(models.Model):
     ]
     name = models.CharField(max_length=100, unique=True)
     slug = models.CharField(max_length=50, unique=True, choices=SHOP_CHOICES)
+    description = models.TextField(blank=True, default='')
+    spreadsheet_url = models.URLField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -22,23 +24,26 @@ class Shop(models.Model):
 
 class UserProfile(models.Model):
     ROLE_CHOICES = [
-        ('owner', 'Owner'),
-        ('staff', 'Staff'),
+        ('admin', 'Admin'),
+        ('rang_sagar', 'Rang Sagar User'),
+        ('unnati', 'Unnati User'),
     ]
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
-    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name='users')
-    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='staff')
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='rang_sagar')
+    shop = models.ForeignKey(Shop, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
 
     def __str__(self):
-        return f"{self.user.username} ({self.role}) - {self.shop.name}"
+        return f"{self.user.email} ({self.get_role_display()})"
 
     @property
-    def is_owner(self):
-        return self.role == 'owner'
+    def is_admin(self):
+        return self.role == 'admin'
 
     @property
-    def is_staff_role(self):
-        return self.role == 'staff'
+    def can_access_shop(self, shop):
+        if self.is_admin:
+            return True
+        return self.shop == shop
 
     class Meta:
         verbose_name = 'User Profile'
@@ -56,7 +61,6 @@ class Category(models.Model):
     class Meta:
         verbose_name = 'Category'
         verbose_name_plural = 'Categories'
-        ordering = ['name']
         unique_together = ['shop', 'name']
 
 
@@ -65,9 +69,12 @@ class Product(models.Model):
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name='products')
     product_name = models.CharField(max_length=200)
     company_name = models.CharField(max_length=200, blank=True, default='')
+    barcode = models.CharField(max_length=100, blank=True, default='')
     quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    unit = models.CharField(max_length=50, blank=True, default='pcs')
     buy_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     sell_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    description = models.TextField(blank=True, default='')
     last_updated = models.DateTimeField(auto_now=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -91,8 +98,8 @@ class Product(models.Model):
 
 class Transaction(models.Model):
     TYPE_CHOICES = [
-        ('BUY', 'Buy'),
-        ('SELL', 'Sell'),
+        ('BUY', 'Stock In'),
+        ('SELL', 'Stock Out'),
     ]
     shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name='transactions')
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='transactions')
@@ -132,32 +139,3 @@ class AICommandLog(models.Model):
         ordering = ['-created_at']
         verbose_name = 'AI Command Log'
         verbose_name_plural = 'AI Command Logs'
-
-
-class Invoice(models.Model):
-    shop = models.ForeignKey(Shop, on_delete=models.CASCADE, related_name='invoices')
-    customer_name = models.CharField(max_length=200, blank=True, default='')
-    customer_phone = models.CharField(max_length=20, blank=True, default='')
-    total_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    date = models.DateTimeField(default=timezone.now)
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
-
-    def __str__(self):
-        return f"INV-{self.pk} ({self.shop.name})"
-
-    class Meta:
-        ordering = ['-date']
-
-
-class InvoiceItem(models.Model):
-    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name='items')
-    product = models.ForeignKey(Product, on_delete=models.PROTECT)
-    quantity = models.DecimalField(max_digits=10, decimal_places=2)
-    price_at_time_of_sale = models.DecimalField(max_digits=10, decimal_places=2)
-
-    def __str__(self):
-        return f"{self.product.product_name} x {self.quantity}"
-
-    @property
-    def total(self):
-        return self.quantity * self.price_at_time_of_sale

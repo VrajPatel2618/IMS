@@ -22,6 +22,10 @@ excel_data/*.xlsx
 cloudflared.exe
 cloudflared.log
 
+# Sensitive credentials — never commit these
+service_account.json
+client_secret*.json
+
 # VS Code / IDEs
 .vscode/
 .idea/

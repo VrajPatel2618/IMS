@@ -1,121 +1,99 @@
 {% extends 'base.html' %}
+{% load custom_filters %}
 {% block title %}{% if product %}Edit{% else %}Add{% endif %} Product — {{ shop.name }}{% endblock %}
 
-{% block body %}
-<div class="app-layout">
-    <aside class="sidebar" id="sidebar">
-        <div class="sidebar-brand">
-            <div class="sidebar-logo"><i class="fa fa-store"></i></div>
-            <div><div class="sidebar-title">Padmani</div><div class="sidebar-sub">Stores</div></div>
-        </div>
-        <div class="shop-indicator {% if shop.slug == 'rang_sagar' %}si-rang{% else %}si-unnati{% endif %}">
-            <i class="fa {% if shop.slug == 'rang_sagar' %}fa-palette{% else %}fa-leaf{% endif %}"></i> {{ shop.name }}
-        </div>
-        <nav class="sidebar-nav">
-            <a href="{% url 'dashboard' %}" class="nav-item"><i class="fa fa-gauge-high"></i> <span>Dashboard</span></a>
-            <a href="{% url 'pos_billing' %}" class="nav-item"><i class="fa fa-dolly"></i> <span>Issue Stock</span></a>
-            <a href="{% url 'product_list' %}" class="nav-item active"><i class="fa fa-boxes-stacked"></i> <span>Products</span></a>
-            <a href="{% url 'reports' %}" class="nav-item"><i class="fa fa-chart-bar"></i> <span>Reports</span></a>
-        </nav>
-        <div class="sidebar-footer">
-            <div class="user-info">
-                <div class="user-avatar">{{ request.user.username|first|upper }}</div>
-                <div><div class="user-name">{{ request.user.username }}</div></div>
-            </div>
-            <a href="{% url 'change_password' %}" class="logout-btn" style="color: #94a3b8; background: transparent; border: 1px solid #334155; margin-right: 0.5rem;" title="Change Password"><i class="fa fa-key"></i></a>
-            <a href="{% url 'logout' %}" class="logout-btn"><i class="fa fa-sign-out-alt"></i></a>
-        </div>
-    </aside>
+{% block content %}
+<style>
+.form-wrap { max-width: 640px; margin: 0 auto; }
+.price-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.form-actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+</style>
 
-    <main class="main-content">
-        <header class="topbar">
-            <button class="menu-toggle" onclick="document.getElementById('sidebar').classList.toggle('sidebar-open')">
-                <i class="fa fa-bars"></i>
-            </button>
-            <div class="topbar-title">
-                <h2>{% if product %}Edit Product{% else %}Add Product{% endif %}</h2>
-            </div>
-        </header>
+<div class="form-wrap">
+    <div class="page-header">
+        <div>
+            <div class="page-title">{% if product %}✏️ Edit Product{% else %}➕ Add Product{% endif %}</div>
+            <div class="page-subtitle">{{ shop.name }}</div>
+        </div>
+        <a href="{% url 'product_list' %}" class="btn btn-ghost">← Back</a>
+    </div>
 
-        <div class="page-content">
-            <div class="form-card">
-                <div class="form-card-header">
-                    <i class="fa fa-{% if product %}pen{% else %}plus-circle{% endif %}"></i>
-                    {% if product %}Editing: {{ product.product_name }}{% else %}New Product{% endif %}
+    <div class="card">
+        <form method="post">
+            {% csrf_token %}
+
+            <div class="form-group">
+                <label class="form-label">Product Name *</label>
+                <input type="text" name="product_name" class="form-control"
+                    value="{{ product.product_name|default:'' }}"
+                    placeholder="e.g. Asian Paint Distemper 20L"
+                    required autofocus>
+            </div>
+
+            <div class="price-grid">
+                <div class="form-group">
+                    <label class="form-label">Company / Brand</label>
+                    <input type="text" name="company_name" class="form-control"
+                        value="{{ product.company_name|default:'' }}"
+                        placeholder="e.g. Asian Paints">
                 </div>
-                <form method="post" class="product-form" id="productForm">
-                    {% csrf_token %}
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="product_name">Product Name *</label>
-                            <input type="text" id="product_name" name="product_name" class="form-input"
-                                   value="{{ product.product_name|default:'' }}" required placeholder="e.g. Lux Soap">
-                        </div>
-                        <div class="form-group">
-                            <label for="company_name">Company Name</label>
-                            <input type="text" id="company_name" name="company_name" class="form-input"
-                                   value="{{ product.company_name|default:'' }}" placeholder="e.g. HUL">
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group" style="grid-column: 1 / -1;">
-                            <label>Category (Optional)</label>
-                            <select name="category_id" class="form-input" style="padding: 0.8rem; border-color: #334155; border-radius: 4px; border-width: 1px; border-style: solid; background-color: #0f172a; color: #fff;">
-                                <option value="">-- No Category --</option>
-                                {% for cat in categories %}
-                                <option value="{{ cat.id }}" {% if product and product.category.id == cat.id %}selected{% endif %}>{{ cat.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="quantity">Quantity *</label>
-                            <input type="number" id="quantity" name="quantity" class="form-input"
-                                   value="{{ product.quantity|default:0 }}" step="0.01" min="0" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="buy_price">Buy Price (₹) *</label>
-                            <input type="number" id="buy_price" name="buy_price" class="form-input"
-                                   value="{{ product.buy_price|default:0 }}" step="0.01" min="0" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="sell_price">Sell Price (₹)</label>
-                            <input type="number" id="sell_price" name="sell_price" class="form-input"
-                                   value="{{ product.sell_price|default:0 }}" step="0.01" min="0">
-                        </div>
-                    </div>
-
-                    <!-- Live preview -->
-                    <div class="form-preview" id="formPreview">
-                        <div class="preview-item"><span>Stock Value:</span> <strong id="prevValue">₹0</strong></div>
-                        <div class="preview-item"><span>Profit/Unit:</span> <strong id="prevProfit">₹0</strong></div>
-                    </div>
-
-                    <div class="form-actions">
-                        <a href="{% url 'product_list' %}" class="btn-outline">Cancel</a>
-                        <button type="submit" class="btn-primary">
-                            <i class="fa fa-save"></i>
-                            {% if product %}Update Product{% else %}Add Product{% endif %}
-                        </button>
-                    </div>
-                </form>
+                <div class="form-group">
+                    <label class="form-label">Category</label>
+                    <select name="category" class="form-control">
+                        <option value="">— No Category —</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat.id }}" {% if product.category.id == cat.id %}selected{% endif %}>
+                            {{ cat.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
             </div>
-        </div>
-    </main>
-</div>
 
+            <div class="price-grid">
+                <div class="form-group">
+                    <label class="form-label">Quantity</label>
+                    <input type="number" name="quantity" class="form-control" step="0.01" min="0"
+                        value="{{ product.quantity|default:'0' }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Unit</label>
+                    <select name="unit" class="form-control">
+                        {% for u in "pcs,kg,L,bucket,box,bag,set,meter,roll,pair"|split:"," %}
+                        <option value="{{ u }}" {% if product.unit == u %}selected{% endif %}>{{ u }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="price-grid">
+                <div class="form-group">
+                    <label class="form-label">Buy Price (₹) *</label>
+                    <input type="number" name="buy_price" class="form-control" step="0.01" min="0"
+                        value="{{ product.buy_price|default:'0' }}"
+                        placeholder="Purchase price" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Sell Price (₹)</label>
+                    <input type="number" name="sell_price" class="form-control" step="0.01" min="0"
+                        value="{{ product.sell_price|default:'0' }}"
+                        placeholder="Selling price">
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    {% if product %}💾 Save Changes{% else %}➕ Add Product{% endif %}
+                </button>
+                <a href="{% url 'product_list' %}" class="btn btn-ghost">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
 <script>
-function updatePreview() {
-    const qty = parseFloat(document.getElementById('quantity').value) || 0;
-    const buy = parseFloat(document.getElementById('buy_price').value) || 0;
-    const sell = parseFloat(document.getElementById('sell_price').value) || 0;
-    document.getElementById('prevValue').textContent = '₹' + (qty * buy).toFixed(2);
-    document.getElementById('prevProfit').textContent = '₹' + (sell - buy).toFixed(2);
-}
-['quantity', 'buy_price', 'sell_price'].forEach(id => {
-    document.getElementById(id).addEventListener('input', updatePreview);
-});
-updatePreview();
+// Add custom unit support
 </script>
 {% endblock %}

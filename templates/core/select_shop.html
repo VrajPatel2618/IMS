@@ -1,74 +1,180 @@
-{% extends 'base.html' %}
-{% block title %}Select Your Shop — Padmani Stores{% endblock %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Select Shop — Padmani Stores</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f1117;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(ellipse at 15% 30%, rgba(249,115,22,0.07) 0%, transparent 50%),
+                radial-gradient(ellipse at 85% 70%, rgba(99,102,241,0.07) 0%, transparent 50%);
+            pointer-events: none;
+        }
 
-{% block body %}
-<div class="auth-bg">
-    <div class="shop-select-wrapper">
-        <!-- Brand -->
-        <div class="brand-header">
-            <div class="brand-icon"><i class="fa fa-store"></i></div>
-            <h1 class="brand-name">Padmani Stores</h1>
-            <p class="brand-sub">AI-Powered Stock Management</p>
+        .wrap {
+            width: 100%;
+            max-width: 560px;
+            padding: 1.5rem;
+            position: relative;
+            z-index: 1;
+            text-align: center;
+        }
+
+        .brand-icon { font-size: 3rem; display: block; margin-bottom: 0.75rem; }
+        h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.3rem; }
+        .subtitle { font-size: 0.875rem; color: #8892a4; margin-bottom: 2rem; }
+
+        .shops-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .shop-btn {
+            background: #1a1d27;
+            border: 2px solid #2e3347;
+            border-radius: 16px;
+            padding: 2rem 1.25rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+            font-family: inherit;
+            color: #e2e8f0;
+            width: 100%;
+        }
+        .shop-btn:hover { transform: translateY(-4px); }
+
+        .shop-btn.rang_sagar:hover {
+            border-color: #f97316;
+            box-shadow: 0 8px 32px rgba(249,115,22,0.2);
+        }
+        .shop-btn.unnati:hover {
+            border-color: #6366f1;
+            box-shadow: 0 8px 32px rgba(99,102,241,0.2);
+        }
+
+        .shop-emoji { font-size: 3rem; display: block; margin-bottom: 1rem; }
+        .shop-name { font-size: 1.15rem; font-weight: 700; margin-bottom: 0.4rem; }
+        .shop-desc { font-size: 0.78rem; color: #8892a4; line-height: 1.5; margin-bottom: 0.875rem; }
+
+        .shop-tag {
+            display: inline-block;
+            font-size: 0.68rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        .rang_sagar .shop-tag { background: rgba(249,115,22,0.12); color: #fb923c; }
+        .unnati .shop-tag { background: rgba(99,102,241,0.12); color: #818cf8; }
+
+        /* Active shop highlighting */
+        .shop-btn.active {
+            border-color: #22c55e !important;
+            box-shadow: 0 0 0 1px #22c55e, 0 8px 32px rgba(34,197,94,0.2) !important;
+        }
+        .active-badge {
+            display: inline-block;
+            background: rgba(34,197,94,0.12);
+            color: #4ade80;
+            border: 1px solid rgba(34,197,94,0.3);
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 20px;
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.3px;
+        }
+
+        .step-hint {
+            font-size: 0.75rem;
+            color: #8892a4;
+            margin-top: 1.5rem;
+        }
+        .step-hint span { color: #6366f1; }
+
+        .messages { margin-bottom: 1rem; }
+        .msg {
+            padding: 0.65rem 0.9rem;
+            border-radius: 8px;
+            margin-bottom: 0.4rem;
+            font-size: 0.82rem;
+            text-align: left;
+        }
+        .msg.error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #f87171; }
+
+        @media (max-width: 480px) {
+            .shops-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <span class="brand-icon">🏪</span>
+        <h1>Padmani Stores</h1>
+        <p class="subtitle">Select a shop to continue</p>
+
+        {% if messages %}
+        <div class="messages">
+            {% for msg in messages %}
+            <div class="msg {{ msg.tags }}">{{ msg }}</div>
+            {% endfor %}
         </div>
+        {% endif %}
 
-        <div class="shop-card-container">
-            <h2 class="select-title">Choose Your Shop</h2>
-            <p class="select-sub">Select a shop to continue</p>
-
-            <form method="post" id="shopForm">
-                {% csrf_token %}
-                <div class="shop-grid">
-                    <!-- Rang Sagar -->
-                    <label class="shop-option" for="shop_rang">
-                        <input type="radio" name="shop" id="shop_rang" value="rang_sagar" required>
-                        <div class="shop-card" id="card_rang">
-                            <div class="shop-icon rang-icon">
-                                <i class="fa fa-palette"></i>
-                            </div>
-                            <div class="shop-ripple"></div>
-                            <h3>Rang Sagar</h3>
-                            <p>Colours & Beauty Store</p>
-                            <div class="shop-check"><i class="fa fa-check-circle"></i></div>
-                        </div>
-                    </label>
-
-                    <!-- Unnati -->
-                    <label class="shop-option" for="shop_unnati">
-                        <input type="radio" name="shop" id="shop_unnati" value="unnati" required>
-                        <div class="shop-card" id="card_unnati">
-                            <div class="shop-icon unnati-icon">
-                                <i class="fa fa-leaf"></i>
-                            </div>
-                            <div class="shop-ripple"></div>
-                            <h3>Unnati</h3>
-                            <p>General Merchandise</p>
-                            <div class="shop-check"><i class="fa fa-check-circle"></i></div>
-                        </div>
-                    </label>
+        <form method="post">
+            {% csrf_token %}
+        <div class="shops-grid">
+            {% for shop in shops %}
+            <button type="submit" name="shop" value="{{ shop.slug }}"
+                class="shop-btn {{ shop.slug }} {% if shop.slug == current_shop %}active{% endif %}">
+                {% if shop.slug == current_shop %}
+                <span class="active-badge">✓ Active</span>
+                {% endif %}
+                <span class="shop-emoji">{% if shop.slug == 'rang_sagar' %}🎨{% else %}🔧{% endif %}</span>
+                <div class="shop-name">{{ shop.name }}</div>
+                <div class="shop-desc">
+                    {% if shop.slug == 'rang_sagar' %}
+                        Wall Paints, Distemper,<br>Primer & Related Products
+                    {% else %}
+                        Hardware, Fittings,<br>Plumbing & Tools
+                    {% endif %}
                 </div>
-
-                <button type="submit" class="btn-primary btn-full" id="continueBtn" disabled>
-                    <i class="fa fa-arrow-right"></i> Continue to Login
-                </button>
-            </form>
+                <span class="shop-tag">
+                    {% if shop.slug == 'rang_sagar' %}Paints & Coatings{% else %}Hardware{% endif %}
+                </span>
+            </button>
+            {% empty %}
+            <div style="grid-column:span 2;color:#8892a4;padding:2rem">
+                No shops available.
+            </div>
+            {% endfor %}
         </div>
+        </form>
 
-        <p class="footer-note">
-            <i class="fa fa-shield-halved"></i> Secure &amp; shop-isolated access
+        <p class="step-hint">
+            {% if user.is_authenticated %}
+                Logged in as <span>{{ user.email }}</span> — click a shop to switch
+            {% else %}
+                Step 1 of 2 — Choose shop &nbsp;→&nbsp; <span>Sign in with Google</span>
+            {% endif %}
         </p>
     </div>
-</div>
-
-<script>
-const radios = document.querySelectorAll('input[name="shop"]');
-const btn = document.getElementById('continueBtn');
-radios.forEach(r => {
-    r.addEventListener('change', () => {
-        btn.disabled = false;
-        document.querySelectorAll('.shop-card').forEach(c => c.classList.remove('selected'));
-        const card = r.closest('.shop-option').querySelector('.shop-card');
-        card.classList.add('selected');
-    });
-});
-</script>
-{% endblock %}
+</body>
+</html>

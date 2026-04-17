@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Shop, UserProfile, Product, Transaction, AICommandLog, Category, Invoice, InvoiceItem
+from .models import Shop, UserProfile, Product, Transaction, AICommandLog
 
 
 @admin.register(Shop)
@@ -33,23 +33,3 @@ class TransactionAdmin(admin.ModelAdmin):
 class AICommandLogAdmin(admin.ModelAdmin):
     list_display = ['shop', 'user', 'command_text', 'parsed_intent', 'success', 'created_at']
     list_filter = ['shop', 'success', 'parsed_intent']
-
-
-@admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
-    list_display = ['name', 'shop']
-    list_filter = ['shop']
-
-
-class InvoiceItemInline(admin.TabularInline):
-    model = InvoiceItem
-    extra = 0
-
-
-@admin.register(Invoice)
-class InvoiceAdmin(admin.ModelAdmin):
-    list_display = ['id', 'shop', 'customer_name', 'total_amount', 'date', 'created_by']
-    list_filter = ['shop', 'date']
-    search_fields = ['customer_name', 'customer_phone']
-    inlines = [InvoiceItemInline]
-

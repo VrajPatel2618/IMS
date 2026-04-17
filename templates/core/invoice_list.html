@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="dashboard-wrapper">
+    <header class="topbar">
+        <button class="sidebar-toggle"><i class="fa fa-bars"></i></button>
+        <div class="topbar-title">
+            <h2>Recent Invoices</h2>
+            <span class="topbar-date">{{ shop.name }}</span>
+        </div>
+        <div class="topbar-actions">
+            <a href="{% url 'pos_billing' %}" class="btn-primary btn-sm">
+                <i class="fa fa-plus"></i> New Bill
+            </a>
+        </div>
+    </header>
+
+    <div class="page-content">
+        <div class="panel">
+            <div class="panel-header">
+                <h3><i class="fa fa-receipt"></i> Billing History</h3>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Invoice #</th>
+                            <th>Customer</th>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for invoice in invoices %}
+                        <tr>
+                            <td><strong>#{{ invoice.id|stringformat:"05d" }}</strong></td>
+                            <td>
+                                <div>{{ invoice.customer_name }}</div>
+                                <div style="font-size:0.8rem; color:var(--text-muted)">{{ invoice.customer_phone }}</div>
+                            </td>
+                            <td>{{ invoice.date|date:"d M Y, H:i" }}</td>
+                            <td style="color:var(--accent-light); font-weight:700">₹{{ invoice.final_amount }}</td>
+                            <td>
+                                <a href="{% url 'invoice_detail' invoice.id %}" class="btn-icon btn-edit" title="View/Print">
+                                    <i class="fa fa-eye"></i>
+                                </a>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="empty-row">No invoices generated yet. Go to <a href="{% url 'pos_billing' %}">POS Billing</a> to create one.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

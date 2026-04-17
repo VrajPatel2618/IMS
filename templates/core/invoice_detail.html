@@ -1,0 +1,224 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="dashboard-wrapper">
+    <header class="topbar no-print">
+        <button class="sidebar-toggle"><i class="fa fa-bars"></i></button>
+        <div class="topbar-title">
+            <h2>Invoice #{{ invoice.id }}</h2>
+            <span class="topbar-date">{{ invoice.date|date:"d M Y, H:i" }}</span>
+        </div>
+        <div class="topbar-actions">
+            <button onclick="window.print()" class="btn-primary btn-sm">
+                <i class="fa fa-print"></i> Print Invoice
+            </button>
+            <a href="{% url 'pos_billing' %}" class="btn-secondary btn-sm">
+                <i class="fa fa-plus"></i> New Bill
+            </a>
+        </div>
+    </header>
+
+    <div class="page-content invoice-wrapper">
+        <div class="invoice-card" id="printableInvoice">
+            <div class="invoice-header">
+                <div class="shop-info">
+                    <h1>{{ shop.name }}</h1>
+                    <p>Official Retail Invoice</p>
+                    <p>Date: {{ invoice.date|date:"M d, Y" }}</p>
+                </div>
+                <div class="invoice-meta">
+                    <div class="meta-box">
+                        <span class="label">Invoice No:</span>
+                        <span class="value">#{{ invoice.id|stringformat:"05d" }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="customer-info-section">
+                <div class="info-block">
+                    <h4>Customer Information</h4>
+                    <p><strong>Name:</strong> {{ invoice.customer_name }}</p>
+                    <p><strong>Phone:</strong> {{ invoice.customer_phone|default:"Not Provided" }}</p>
+                </div>
+                <div class="info-block">
+                    <h4>Served By</h4>
+                    <p><strong>User:</strong> {{ invoice.created_by.username|title }}</p>
+                </div>
+            </div>
+
+            <table class="invoice-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Product Description</th>
+                        <th>Qty</th>
+                        <th>Price</th>
+                        <th class="text-right">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in invoice.items.all %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ item.product_name_snapshot }}</td>
+                        <td>{{ item.quantity|floatformat:0 }}</td>
+                        <td>₹{{ item.price_at_time }}</td>
+                        <td class="text-right">₹{{ item.total_price }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="invoice-totals">
+                <div class="totals-col"></div>
+                <div class="totals-col">
+                    <div class="total-row">
+                        <span>Subtotal</span>
+                        <span>₹{{ invoice.total_amount }}</span>
+                    </div>
+                    <div class="total-row">
+                        <span>Discount</span>
+                        <span>- ₹{{ invoice.discount }}</span>
+                    </div>
+                    <div class="total-row grand-total">
+                        <span>Grand Total</span>
+                        <span>₹{{ invoice.final_amount }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="invoice-footer">
+                <p>Thank you for shopping with us! Visit again!</p>
+                <div class="footer-note">This is a computer generated invoice. No signature required.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.invoice-wrapper {
+    display: flex;
+    justify-content: center;
+    padding-bottom: 3rem;
+}
+
+.invoice-card {
+    background: white;
+    color: #1a1a1a;
+    width: 100%;
+    max-width: 800px;
+    padding: 3rem;
+    border-radius: 4px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+}
+
+.invoice-header {
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 2px solid #ddd;
+    padding-bottom: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.shop-info h1 {
+    font-size: 2rem;
+    color: #2563eb;
+    margin-bottom: 0.5rem;
+}
+
+.invoice-meta .meta-box {
+    text-align: right;
+    margin-bottom: 0.5rem;
+}
+
+.invoice-meta .label { color: #666; font-size: 0.9rem; }
+.invoice-meta .value { font-weight: 700; font-size: 1.1rem; margin-left: 0.5rem; }
+
+.customer-info-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+    margin-bottom: 2.5rem;
+}
+
+.info-block h4 {
+    border-bottom: 1px solid #eee;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.8rem;
+    color: #4b5563;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.invoice-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 2.5rem;
+}
+
+.invoice-table th {
+    background: #f8fafc;
+    text-align: left;
+    padding: 1rem;
+    font-size: 0.85rem;
+    color: #4b5563;
+    border-bottom: 2px solid #e2e8f0;
+}
+
+.invoice-table td {
+    padding: 1rem;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 0.95rem;
+}
+
+.text-right { text-align: right; }
+
+.invoice-totals {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-bottom: 4rem;
+}
+
+.total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.8rem 0;
+    font-size: 1rem;
+}
+
+.total-row.grand-total {
+    border-top: 2px solid #2563eb;
+    color: #2563eb;
+    font-weight: 800;
+    font-size: 1.5rem;
+    margin-top: 0.5rem;
+}
+
+.invoice-footer {
+    text-align: center;
+    border-top: 1px dashed #ccc;
+    padding-top: 2rem;
+}
+
+.footer-note {
+    margin-top: 1.5rem;
+    font-size: 0.75rem;
+    color: #999;
+}
+
+@media print {
+    .sidebar, .topbar, .no-print {
+        display: none !important;
+    }
+    body { background: white !important; padding: 0 !important; }
+    .main-content { margin: 0 !important; width: 100% !important; }
+    .invoice-card {
+        box-shadow: none !important;
+        padding: 0 !important;
+        max-width: 100% !important;
+    }
+    .invoice-wrapper { padding: 0 !important; }
+}
+</style>
+{% endblock %}

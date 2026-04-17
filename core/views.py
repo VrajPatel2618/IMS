@@ -3,21 +3,18 @@ from decimal import Decimal
 from datetime import date, datetime
 
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth import update_session_auth_hash
-from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib import messages
-from django.http import JsonResponse
-from django.views.decorators.http import require_POST, require_GET
-from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse, HttpResponseRedirect
+from django.views.decorators.http import require_POST
 from django.utils import timezone
-from django.db.models import Sum, Count, Q
-from django.utils.decorators import method_decorator
+from django.db.models import Sum
+from django.conf import settings
 
-from .models import Shop, UserProfile, Product, Transaction, AICommandLog, Category, Invoice, InvoiceItem
+from .models import Shop, UserProfile, Product, Transaction, AICommandLog, Category
 from .ai_parser import parse_command, generate_report_response
-from .excel_handler import sync_products_to_excel, sync_transactions_to_excel, export_daily_report_excel
+from .sheets_handler import sync_products_to_sheet, append_transaction_to_sheet
 
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
@@ -31,18 +28,26 @@ def get_selected_shop(request):
 
 
 def get_user_role(request):
-    """Return 'admin', 'owner', or 'staff' for the current user."""
+    """Return 'admin', 'rang_sagar', or 'unnati' for the current user."""
     if request.user.is_superuser:
         return 'admin'
     try:
-        return request.user.profile.role  # 'owner' or 'staff'
+        return request.user.profile.role
     except Exception:
-        return 'staff'
+        return None
 
 
-def can_edit_stock(request):
-    """Returns True if user is admin or owner (not staff)."""
-    return get_user_role(request) in ('admin', 'owner')
+def can_access_shop(request, shop):
+    """Check if current user can access the given shop."""
+    if request.user.is_superuser:
+        return True
+    try:
+        profile = request.user.profile
+        if profile.role == 'admin':
+            return True
+        return profile.shop == shop
+    except Exception:
+        return False
 
 
 def shop_required(view_func):
@@ -55,12 +60,13 @@ def shop_required(view_func):
     return wrapper
 
 
-def owner_required(view_func):
-    """Decorator: block staff from accessing owner-only views."""
+def shop_access_required(view_func):
+    """Decorator: block user from accessing a shop they don't belong to."""
     def wrapper(request, *args, **kwargs):
-        if not can_edit_stock(request):
-            messages.error(request, '⛔ Access denied. Only owners can perform this action.')
-            return redirect('product_list')
+        shop = get_selected_shop(request)
+        if shop and not can_access_shop(request, shop):
+            messages.error(request, f'⛔ You are not authorized to access {shop.name}.')
+            return redirect('select_shop')
         return view_func(request, *args, **kwargs)
     wrapper.__name__ = view_func.__name__
     return wrapper
@@ -69,62 +75,69 @@ def owner_required(view_func):
 # ─── Shop Selection ──────────────────────────────────────────────────────────
 
 def select_shop(request):
-    """Shop selection page."""
+    """Shop selection page — shows available shops based on user role."""
+    # Not logged in → show all shops, redirect to login after selection
+    if not request.user.is_authenticated:
+        shops = Shop.objects.all()
+        if request.method == 'POST':
+            shop_slug = request.POST.get('shop')
+            shop = Shop.objects.filter(slug=shop_slug).first()
+            if shop:
+                request.session['selected_shop'] = shop_slug
+                return redirect('login')
+            messages.error(request, 'Invalid shop selected.')
+        return render(request, 'core/select_shop.html', {'shops': shops})
+
+    # Logged-in user — filter shops by role
+    role = get_user_role(request)
+    if role == 'admin' or request.user.is_superuser:
+        shops = Shop.objects.all()
+    else:
+        try:
+            user_shop = request.user.profile.shop
+            shops = Shop.objects.filter(id=user_shop.id) if user_shop else Shop.objects.none()
+        except Exception:
+            shops = Shop.objects.none()
+
+    # POST: user picked a shop
     if request.method == 'POST':
         shop_slug = request.POST.get('shop')
         shop = Shop.objects.filter(slug=shop_slug).first()
-        if shop:
+        if shop and can_access_shop(request, shop):
             request.session['selected_shop'] = shop_slug
-            # If already logged in and belongs to this shop, go to dashboard
-            if request.user.is_authenticated:
-                try:
-                    profile = request.user.profile
-                    if profile.shop == shop or request.user.is_superuser:
-                        return redirect('dashboard')
-                except UserProfile.DoesNotExist:
-                    pass
-            return redirect('login')
-        else:
-            messages.error(request, 'Invalid shop selected.')
+            return redirect('dashboard')
+        messages.error(request, 'Access denied to that shop.')
+        return redirect('select_shop')
 
-    shops = Shop.objects.all()
-    return render(request, 'core/select_shop.html', {'shops': shops})
-
-
-# ─── Authentication ──────────────────────────────────────────────────────────
-
-@shop_required
-def login_view(request):
-    """Login page filtered by selected shop."""
-    shop = get_selected_shop(request)
-
-    if request.user.is_authenticated:
+    # Non-admin with only 1 shop → auto-select, skip the screen
+    if shops.count() == 1 and role != 'admin':
+        shop = shops.first()
+        request.session['selected_shop'] = shop.slug
         return redirect('dashboard')
 
-    if request.method == 'POST':
-        username = request.POST.get('username', '').strip()
-        password = request.POST.get('password', '')
-        user = authenticate(request, username=username, password=password)
+    return render(request, 'core/select_shop.html', {
+        'shops': shops,
+        'current_shop': request.session.get('selected_shop'),
+    })
 
-        if user is not None:
-            # Superuser can access any shop
-            if user.is_superuser:
-                login(request, user)
-                return redirect('dashboard')
 
-            # Check if user belongs to selected shop
-            try:
-                profile = user.profile
-                if profile.shop == shop:
-                    login(request, user)
-                    return redirect('dashboard')
-                else:
-                    messages.error(request, f'You are not authorized for {shop.name}.')
-            except UserProfile.DoesNotExist:
-                messages.error(request, 'User profile not configured. Contact admin.')
-        else:
-            messages.error(request, 'Invalid username or password.')
 
+# ─── Login / Logout ──────────────────────────────────────────────────────────
+
+def login_view(request):
+    """Login page — shows Google sign-in for the selected shop."""
+    # If already authenticated, go to select shop or dashboard
+    if request.user.is_authenticated:
+        if request.session.get('selected_shop'):
+            return redirect('dashboard')
+        return redirect('select_shop')
+
+    # Must have selected a shop first
+    shop_slug = request.session.get('selected_shop')
+    if not shop_slug:
+        return redirect('select_shop')
+
+    shop = Shop.objects.filter(slug=shop_slug).first()
     return render(request, 'core/login.html', {'shop': shop})
 
 
@@ -132,98 +145,99 @@ def login_view(request):
 def logout_view(request):
     logout(request)
     request.session.flush()
-    return redirect('select_shop')
-
-
-@login_required
-@shop_required
-def change_password(request):
-    shop = get_selected_shop(request)
-    if request.method == 'POST':
-        form = PasswordChangeForm(request.user, request.POST)
-        if form.is_valid():
-            user = form.save()
-            update_session_auth_hash(request, user)  # Keep logged in
-            messages.success(request, 'Your password was successfully updated!')
-            return redirect('dashboard')
-        else:
-            messages.error(request, 'Please correct the error below.')
-    else:
-        form = PasswordChangeForm(request.user)
-    
-    return render(request, 'core/change_password.html', {
-        'form': form,
-        'shop': shop,
-        'can_edit': can_edit_stock(request),
-        'user_role': get_user_role(request)
-    })
+    return redirect('login')
 
 
 # ─── Dashboard ───────────────────────────────────────────────────────────────
 
 @login_required
 @shop_required
+@shop_access_required
 def dashboard(request):
     """Main dashboard view."""
     shop = get_selected_shop(request)
 
-    # Security: ensure user belongs to this shop (unless superuser)
-    if not request.user.is_superuser:
-        try:
-            profile = request.user.profile
-            if profile.shop != shop:
-                messages.error(request, 'Access denied for this shop.')
-                return redirect('select_shop')
-        except UserProfile.DoesNotExist:
-            return redirect('select_shop')
-
     products = Product.objects.filter(shop=shop).order_by('product_name')
     today = timezone.now().date()
+
+    # Stats
     today_transactions = Transaction.objects.filter(shop=shop, date__date=today)
-    today_sales = today_transactions.filter(transaction_type='SELL').aggregate(
-        total=Sum('quantity'), amount=Sum('price'))
+    today_buys = today_transactions.filter(transaction_type='BUY')
+    today_sells = today_transactions.filter(transaction_type='SELL')
+
+    today_stock_in = float(today_buys.aggregate(total=Sum('quantity'))['total'] or 0)
+    today_stock_out = float(today_sells.aggregate(total=Sum('quantity'))['total'] or 0)
+    today_count = today_transactions.count()
+
+    # Total stock value (Qty × Buy Price)
+    total_stock_value = sum(float(p.stock_value) for p in products)
+
+    # Low stock (≤ 5)
+    low_stock = products.filter(quantity__lte=5)
+
+    # Recent transactions
     recent_transactions = Transaction.objects.filter(shop=shop).select_related('product')[:10]
+
+    # Last 5 AI logs
     ai_logs = AICommandLog.objects.filter(shop=shop)[:5]
 
-    low_stock = products.filter(quantity__lte=5)
-    total_products = products.count()
-    total_inventory_value = sum(float(p.stock_value) for p in products)
-
-    context = {
+    return render(request, 'core/dashboard.html', {
         'shop': shop,
-        'products': products,
-        'today_transactions': today_transactions,
-        'today_sales': today_sales,
+        'total_stock_value': total_stock_value,
+        'total_products': products.count(),
+        'today_stock_in': today_stock_in,
+        'today_stock_out': today_stock_out,
+        'today_count': today_count,
         'recent_transactions': recent_transactions,
-        'ai_logs': ai_logs,
         'low_stock': low_stock,
-        'total_products': total_products,
-        'total_inventory_value': total_inventory_value,
-        'today': today,
-        'can_edit': can_edit_stock(request),
+        'ai_logs': ai_logs,
         'user_role': get_user_role(request),
-    }
-    return render(request, 'core/dashboard.html', context)
+        'today': today,
+    })
+
+
+# ─── Open Spreadsheet ────────────────────────────────────────────────────────
+
+@login_required
+@shop_required
+@shop_access_required
+def open_spreadsheet(request):
+    """Open the Google Sheet for the current shop in a new tab."""
+    shop = get_selected_shop(request)
+    sheet_id = ''
+    if shop.slug == 'rang_sagar':
+        sheet_id = settings.GOOGLE_SHEET_ID_RANG_SAGAR
+    elif shop.slug == 'unnati':
+        sheet_id = settings.GOOGLE_SHEET_ID_UNNATI
+
+    if sheet_id:
+        url = f'https://docs.google.com/spreadsheets/d/{sheet_id}'
+        return HttpResponseRedirect(url)
+    else:
+        messages.warning(request, 'Google Sheet not configured yet. Please contact admin.')
+        return redirect('dashboard')
 
 
 # ─── Product CRUD ────────────────────────────────────────────────────────────
 
 @login_required
 @shop_required
+@shop_access_required
 def product_list(request):
     shop = get_selected_shop(request)
-    products = Product.objects.filter(shop=shop).order_by('product_name')
+    products = Product.objects.filter(shop=shop).select_related('category').order_by('product_name')
+    total_stock_value = sum(float(p.stock_value) for p in products)
     return render(request, 'core/product_list.html', {
         'shop': shop,
         'products': products,
-        'can_edit': can_edit_stock(request),
+        'total_stock_value': total_stock_value,
         'user_role': get_user_role(request),
     })
 
 
 @login_required
 @shop_required
-@owner_required
+@shop_access_required
 def product_add(request):
     shop = get_selected_shop(request)
     categories = Category.objects.filter(shop=shop)
@@ -232,53 +246,47 @@ def product_add(request):
         product_name = request.POST.get('product_name', '').strip()
         company_name = request.POST.get('company_name', '').strip()
         quantity = request.POST.get('quantity', 0)
+        unit = request.POST.get('unit', 'pcs').strip()
         buy_price = request.POST.get('buy_price', 0)
         sell_price = request.POST.get('sell_price', 0)
-        category_id = request.POST.get('category_id')
-
-        category = None
-        if category_id:
-            category = get_object_or_404(Category, pk=category_id, shop=shop)
+        category_id = request.POST.get('category')
 
         if not product_name:
             messages.error(request, 'Product name is required.')
         else:
+            category = Category.objects.filter(id=category_id, shop=shop).first() if category_id else None
             product, created = Product.objects.get_or_create(
                 shop=shop, product_name=product_name,
                 defaults={
-                    'category': category,
                     'company_name': company_name,
                     'quantity': quantity,
+                    'unit': unit,
                     'buy_price': buy_price,
                     'sell_price': sell_price,
+                    'category': category,
                 }
             )
             if not created:
-                product.category = category
                 product.company_name = company_name
                 product.quantity = quantity
+                product.unit = unit
                 product.buy_price = buy_price
                 product.sell_price = sell_price
+                product.category = category
                 product.save()
                 messages.success(request, f'Product "{product_name}" updated.')
             else:
                 messages.success(request, f'Product "{product_name}" added.')
 
-            sync_products_to_excel(shop)
+            sync_products_to_sheet(shop)
             return redirect('product_list')
 
-    return render(request, 'core/product_form.html', {
-        'shop': shop, 
-        'product': None, 
-        'categories': categories,
-        'can_edit': can_edit_stock(request),
-        'user_role': get_user_role(request)
-    })
+    return render(request, 'core/product_form.html', {'shop': shop, 'product': None, 'categories': categories})
 
 
 @login_required
 @shop_required
-@owner_required
+@shop_access_required
 def product_edit(request, pk):
     shop = get_selected_shop(request)
     product = get_object_or_404(Product, pk=pk, shop=shop)
@@ -288,54 +296,41 @@ def product_edit(request, pk):
         product.product_name = request.POST.get('product_name', product.product_name).strip()
         product.company_name = request.POST.get('company_name', product.company_name).strip()
         product.quantity = request.POST.get('quantity', product.quantity)
+        product.unit = request.POST.get('unit', product.unit).strip()
         product.buy_price = request.POST.get('buy_price', product.buy_price)
         product.sell_price = request.POST.get('sell_price', product.sell_price)
-        
-        category_id = request.POST.get('category_id')
-        if category_id:
-            product.category = get_object_or_404(Category, pk=category_id, shop=shop)
-        else:
-            product.category = None
-
+        category_id = request.POST.get('category')
+        product.category = Category.objects.filter(id=category_id, shop=shop).first() if category_id else None
         product.save()
-        sync_products_to_excel(shop)
+        sync_products_to_sheet(shop)
         messages.success(request, f'Product "{product.product_name}" updated.')
         return redirect('product_list')
 
-    return render(request, 'core/product_form.html', {
-        'shop': shop, 
-        'product': product,
-        'categories': categories,
-        'can_edit': can_edit_stock(request),
-        'user_role': get_user_role(request)
-    })
+    return render(request, 'core/product_form.html', {'shop': shop, 'product': product, 'categories': categories})
 
 
 @login_required
 @shop_required
-@owner_required
+@shop_access_required
 def product_delete(request, pk):
     shop = get_selected_shop(request)
     product = get_object_or_404(Product, pk=pk, shop=shop)
     if request.method == 'POST':
         name = product.product_name
         product.delete()
-        sync_products_to_excel(shop)
+        sync_products_to_sheet(shop)
         messages.success(request, f'Product "{name}" deleted.')
     return redirect('product_list')
 
 
-# ─── AI Command ──────────────────────────────────────────────────────────────
+# ─── AI Command (Press Enter) ────────────────────────────────────────────────
 
 @login_required
 @shop_required
 @require_POST
 def ai_command(request):
-    """Process AI natural language command."""
+    """Process AI natural language stock command."""
     shop = get_selected_shop(request)
-
-    # Staff can use REPORT and QUERY but NOT BUY/SELL
-    user_can_edit = can_edit_stock(request)
 
     try:
         data = json.loads(request.body)
@@ -355,21 +350,13 @@ def ai_command(request):
 
     try:
         if intent == 'BUY':
-            if not user_can_edit:
-                response_text = '⛔ Staff cannot add stock. Only owners can use BUY commands.'
-                success = False
-            else:
-                result = _handle_buy(shop, parsed, request.user)
-                response_text = result['message']
-                success = result['success']
+            result = _handle_buy(shop, parsed, request.user)
+            response_text = result['message']
+            success = result['success']
 
         elif intent == 'SELL':
-            if not user_can_edit:
-                response_text = '⛔ Staff cannot record sales. Only owners can use SELL commands.'
-                success = False
-            else:
-                result = _handle_sell(shop, parsed, request.user)
-                response_text = result['message']
+            result = _handle_sell(shop, parsed, request.user)
+            response_text = result['message']
             success = result['success']
 
         elif intent == 'REPORT':
@@ -385,17 +372,21 @@ def ai_command(request):
                 if products.exists():
                     lines = []
                     for p in products:
-                        lines.append(f'📦 {p.product_name}: {p.quantity} units in stock (Buy: ₹{p.buy_price}, Sell: ₹{p.sell_price})')
+                        lines.append(
+                            f'📦 {p.product_name}: {p.quantity} {p.unit} in stock '
+                            f'(Buy: ₹{p.buy_price}, Sell: ₹{p.sell_price})'
+                        )
                     response_text = '\n'.join(lines)
                 else:
                     response_text = f'❌ Product "{product_name}" not found.'
             else:
                 total = Product.objects.filter(shop=shop).count()
-                response_text = f'📦 {shop.name} has {total} product(s) in inventory.'
+                total_value = sum(float(p.stock_value) for p in Product.objects.filter(shop=shop))
+                response_text = f'📦 {shop.name} has {total} product(s). Total stock value: ₹{total_value:,.2f}'
             success = True
 
         else:
-            response_text = parsed.get('error') or 'Command not understood. Try: "Add 20 Lux soap at 18"'
+            response_text = parsed.get('error') or '❓ Command not understood. Try: "add 10 distemper bucket" or "sold 5 asian paint"'
 
     except Exception as e:
         response_text = f'Error processing command: {str(e)}'
@@ -431,7 +422,6 @@ def _handle_buy(shop, parsed, user):
     if quantity is None:
         return {'success': False, 'message': 'Quantity not specified.'}
 
-    # Find or create product
     product = Product.objects.filter(shop=shop, product_name__iexact=product_name).first()
     if not product:
         product = Product.objects.create(
@@ -442,24 +432,24 @@ def _handle_buy(shop, parsed, user):
             sell_price=Decimal('0'),
         )
 
-    # Update buy price if provided
     if price is not None:
         product.buy_price = Decimal(str(price))
     product.quantity += Decimal(str(quantity))
     product.save()
 
-    # Record transaction
-    Transaction.objects.create(
+    txn = Transaction.objects.create(
         shop=shop, product=product, transaction_type='BUY',
-        quantity=Decimal(str(quantity)), price=Decimal(str(price)) if price is not None else product.buy_price, created_by=user
+        quantity=Decimal(str(quantity)),
+        price=Decimal(str(price)) if price is not None else product.buy_price,
+        created_by=user
     )
 
-    sync_products_to_excel(shop)
-    sync_transactions_to_excel(shop)
+    sync_products_to_sheet(shop)
+    append_transaction_to_sheet(shop, txn)
 
     return {
         'success': True,
-        'message': f'✅ Added {quantity} units of {product.product_name}. New stock: {product.quantity} units.'
+        'message': f'✅ Added {quantity} {product.unit} of {product.product_name}. New stock: {product.quantity} {product.unit}.'
     }
 
 
@@ -479,7 +469,6 @@ def _handle_sell(shop, parsed, user):
 
     product = Product.objects.filter(shop=shop, product_name__iexact=product_name).first()
     if not product:
-        # Try partial match
         products = Product.objects.filter(shop=shop, product_name__icontains=product_name)
         if products.count() == 1:
             product = products.first()
@@ -490,24 +479,26 @@ def _handle_sell(shop, parsed, user):
             return {'success': False, 'message': f'❌ Product "{product_name}" not found in {shop.name}.'}
 
     if product.quantity < Decimal(str(quantity)):
-        return {'success': False, 'message': f'❌ Insufficient stock! Available: {product.quantity} units.'}
+        return {'success': False, 'message': f'❌ Insufficient stock! Available: {product.quantity} {product.unit}.'}
 
     product.quantity -= Decimal(str(quantity))
     if price is not None:
         product.sell_price = Decimal(str(price))
     product.save()
 
-    Transaction.objects.create(
+    txn = Transaction.objects.create(
         shop=shop, product=product, transaction_type='SELL',
-        quantity=Decimal(str(quantity)), price=Decimal(str(price)) if price is not None else product.sell_price, created_by=user
+        quantity=Decimal(str(quantity)),
+        price=Decimal(str(price)) if price is not None else product.sell_price,
+        created_by=user
     )
 
-    sync_products_to_excel(shop)
-    sync_transactions_to_excel(shop)
+    sync_products_to_sheet(shop)
+    append_transaction_to_sheet(shop, txn)
 
     return {
         'success': True,
-        'message': f'✅ Sold {quantity} units of {product.product_name} at ₹{price or product.sell_price}. Remaining: {product.quantity} units.'
+        'message': f'✅ Stock out: {quantity} {product.unit} of {product.product_name}. Remaining: {product.quantity} {product.unit}.'
     }
 
 
@@ -515,6 +506,7 @@ def _handle_sell(shop, parsed, user):
 
 @login_required
 @shop_required
+@shop_access_required
 def reports(request):
     shop = get_selected_shop(request)
     today = timezone.now().date()
@@ -528,22 +520,22 @@ def reports(request):
     sell_txns = transactions.filter(transaction_type='SELL')
     buy_txns = transactions.filter(transaction_type='BUY')
 
-    total_sales = sum(float(t.total_amount) for t in sell_txns)
-    total_purchases = sum(float(t.total_amount) for t in buy_txns)
-    net = total_sales - total_purchases
+    total_stock_out = sum(float(t.quantity) for t in sell_txns)
+    total_stock_in = sum(float(t.quantity) for t in buy_txns)
 
     # Product-wise summary
     product_summary = {}
     for txn in transactions:
         pname = txn.product.product_name
         if pname not in product_summary:
-            product_summary[pname] = {'sold': 0, 'bought': 0, 'sales_amount': 0, 'purchase_amount': 0}
+            product_summary[pname] = {'sold': 0, 'bought': 0, 'unit': txn.product.unit}
         if txn.transaction_type == 'SELL':
             product_summary[pname]['sold'] += float(txn.quantity)
-            product_summary[pname]['sales_amount'] += float(txn.total_amount)
         else:
             product_summary[pname]['bought'] += float(txn.quantity)
-            product_summary[pname]['purchase_amount'] += float(txn.total_amount)
+
+    # Total stock value now
+    total_stock_value = sum(float(p.stock_value) for p in Product.objects.filter(shop=shop))
 
     context = {
         'shop': shop,
@@ -551,26 +543,34 @@ def reports(request):
         'transactions': transactions,
         'sell_txns': sell_txns,
         'buy_txns': buy_txns,
-        'total_sales': total_sales,
-        'total_purchases': total_purchases,
-        'net': net,
+        'total_stock_out': total_stock_out,
+        'total_stock_in': total_stock_in,
         'product_summary': product_summary,
+        'total_stock_value': total_stock_value,
     }
     return render(request, 'core/reports.html', context)
 
 
+# ─── Category Management ──────────────────────────────────────────────────────
+
 @login_required
 @shop_required
-def download_excel(request):
-    """Download/sync Excel file for current shop."""
+@shop_access_required
+def category_list(request):
     shop = get_selected_shop(request)
-    ok1, msg1 = sync_products_to_excel(shop)
-    ok2, msg2 = sync_transactions_to_excel(shop)
-    if ok1:
-        messages.success(request, f'Excel updated: {msg1}')
-    else:
-        messages.error(request, msg1)
-    return redirect('dashboard')
+    if request.method == 'POST':
+        name = request.POST.get('name')
+        desc = request.POST.get('description', '')
+        if name:
+            Category.objects.get_or_create(shop=shop, name=name, defaults={'description': desc})
+            messages.success(request, f'Category "{name}" created.')
+        return redirect('category_list')
+
+    categories = Category.objects.filter(shop=shop)
+    return render(request, 'core/category_list.html', {
+        'categories': categories,
+        'shop': shop
+    })
 
 
 # ─── API Endpoints ───────────────────────────────────────────────────────────
@@ -578,10 +578,9 @@ def download_excel(request):
 @login_required
 @shop_required
 def api_products(request):
-    """JSON list of products for current shop."""
     shop = get_selected_shop(request)
     products = Product.objects.filter(shop=shop).values(
-        'id', 'product_name', 'company_name', 'quantity', 'buy_price', 'sell_price', 'last_updated'
+        'id', 'product_name', 'company_name', 'quantity', 'unit', 'buy_price', 'sell_price', 'last_updated'
     )
     return JsonResponse({'products': list(products)})
 
@@ -589,126 +588,13 @@ def api_products(request):
 @login_required
 @shop_required
 def api_stats(request):
-    """Dashboard stats API."""
     shop = get_selected_shop(request)
-    today = timezone.now().date()
-    today_sells = Transaction.objects.filter(shop=shop, date__date=today, transaction_type='SELL')
-    total_sales = float(today_sells.aggregate(total=Sum('price'))['total'] or 0)
     products = Product.objects.filter(shop=shop)
     low_stock_count = products.filter(quantity__lte=5).count()
-    total_inv_value = sum(float(p.stock_value) for p in products)
+    total_stock_value = sum(float(p.stock_value) for p in products)
 
     return JsonResponse({
         'total_products': products.count(),
-        'today_sales': total_sales,
         'low_stock_count': low_stock_count,
-        'total_inventory_value': total_inv_value,
-    })
-
-
-# ─── POS & Billing ──────────────────────────────────────────────────────────
-
-@login_required
-@shop_required
-def pos_billing(request):
-    """Render the Point of Sale interface."""
-    shop = get_selected_shop(request)
-    products = Product.objects.filter(shop=shop).order_by('product_name')
-    return render(request, 'core/pos.html', {
-        'shop': shop,
-        'products': products,
-        'can_edit': can_edit_stock(request),
-        'user_role': get_user_role(request),
-    })
-
-@login_required
-@shop_required
-@owner_required
-@require_POST
-def pos_checkout(request):
-    """Process a POS checkout, creating an Invoice and Transactions."""
-    shop = get_selected_shop(request)
-    try:
-        data = json.loads(request.body)
-        items = data.get('items', [])
-        customer_name = data.get('customer_name', '')
-        customer_phone = data.get('customer_phone', '')
-        
-        if not items:
-            return JsonResponse({'success': False, 'error': 'Cart is empty.'})
-
-        # Calculate total and validate stock
-        total_amount = Decimal('0.00')
-        product_updates = []
-        for item in items:
-            product = get_object_or_404(Product, pk=item['product_id'], shop=shop)
-            qty = Decimal(str(item['quantity']))
-            if qty <= 0:
-                continue
-            if product.quantity < qty:
-                return JsonResponse({'success': False, 'error': f'Not enough stock for {product.product_name}'})
-            
-            price = product.sell_price
-            total_amount += qty * price
-            product_updates.append({'product': product, 'qty': qty, 'price': price})
-
-        # Create Invoice
-        invoice = Invoice.objects.create(
-            shop=shop,
-            customer_name=customer_name,
-            customer_phone=customer_phone,
-            total_amount=total_amount,
-            created_by=request.user
-        )
-
-        transactions_to_create = []
-        for update in product_updates:
-            product = update['product']
-            qty = update['qty']
-            price = update['price']
-            
-            # Deduct stock
-            product.quantity -= qty
-            product.save()
-
-            # Create InvoiceItem
-            InvoiceItem.objects.create(
-                invoice=invoice,
-                product=product,
-                quantity=qty,
-                price_at_time_of_sale=price
-            )
-
-            # Create Transaction so it appears in standard reports
-            transactions_to_create.append(Transaction(
-                shop=shop,
-                product=product,
-                transaction_type='SELL',
-                quantity=qty,
-                price=price,
-                notes=f'Invoice #{invoice.id}',
-                created_by=request.user
-            ))
-
-        Transaction.objects.bulk_create(transactions_to_create)
-
-        # Sync Excel
-        sync_products_to_excel(shop)
-        sync_transactions_to_excel(shop)
-
-        return JsonResponse({'success': True, 'invoice_id': invoice.id})
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)})
-
-@login_required
-@shop_required
-def print_invoice(request, invoice_id):
-    """Render a printable HTML invoice."""
-    shop = get_selected_shop(request)
-    invoice = get_object_or_404(Invoice, pk=invoice_id, shop=shop)
-    items = invoice.items.all()
-    return render(request, 'core/invoice_print.html', {
-        'shop': shop,
-        'invoice': invoice,
-        'items': items
+        'total_stock_value': total_stock_value,
     })

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In — Padmani Stores</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f1117;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        /* Ambient glow blobs */
+        .bg-blob {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(80px);
+            opacity: 0.35;
+            pointer-events: none;
+            animation: float 8s ease-in-out infinite;
+        }
+        .bg-blob-1 {
+            width: 500px; height: 500px;
+            background: radial-gradient(circle, #f97316 0%, transparent 70%);
+            top: -150px; left: -150px;
+            animation-delay: 0s;
+        }
+        .bg-blob-2 {
+            width: 500px; height: 500px;
+            background: radial-gradient(circle, #6366f1 0%, transparent 70%);
+            bottom: -150px; right: -150px;
+            animation-delay: -4s;
+        }
+        @keyframes float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(20px, -20px) scale(1.05); }
+        }
+
+        .wrap {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 420px;
+            padding: 1.5rem;
+        }
+
+        /* Brand */
+        .brand {
+            text-align: center;
+            margin-bottom: 1.75rem;
+        }
+        .brand-emoji {
+            font-size: 3rem;
+            display: block;
+            margin-bottom: 0.6rem;
+            filter: drop-shadow(0 4px 12px rgba(249,115,22,0.3));
+        }
+        .brand-name {
+            font-size: 1.4rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #fb923c, #818cf8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .brand-sub {
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-top: 0.25rem;
+        }
+
+        /* Card */
+        .card {
+            background: rgba(26, 29, 39, 0.8);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.07);
+            border-radius: 20px;
+            padding: 2rem;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+        }
+
+        /* Shop chip (if shop selected) */
+        {% comment %}Shop chip is shown via session — handled by JS below{% endcomment %}
+        .shop-chip {
+            display: none;
+            align-items: center;
+            gap: 0.625rem;
+            padding: 0.6rem 0.875rem;
+            border-radius: 10px;
+            margin-bottom: 1.25rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .shop-chip.visible { display: flex; }
+
+        .heading {
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin-bottom: 0.35rem;
+        }
+        .sub {
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-bottom: 1.5rem;
+            line-height: 1.5;
+        }
+
+        /* Divider */
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin: 1.25rem 0;
+            color: #334155;
+            font-size: 0.75rem;
+            letter-spacing: 0.5px;
+        }
+        .divider::before, .divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: rgba(255,255,255,0.06);
+        }
+
+        /* Google button */
+        .btn-google {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            width: 100%;
+            padding: 0.875rem 1.25rem;
+            background: #fff;
+            color: #1e293b;
+            border: none;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-google::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(66,133,244,0.05), rgba(234,67,53,0.05));
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .btn-google:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+        }
+        .btn-google:hover::before { opacity: 1; }
+        .btn-google:active { transform: translateY(0); }
+
+        .google-logo { width: 20px; height: 20px; flex-shrink: 0; }
+
+        /* Email/password fields — hide them, we only want Google */
+        .allauth-form-inner-content,
+        .auth-form,
+        #id_login, #id_password,
+        input[type="email"], input[type="password"],
+        label[for="id_login"], label[for="id_password"],
+        .forgot-password,
+        input[name="remember"],
+        label[for="id_remember"],
+        .form-group:not(.google-only),
+        p, ul, #signup,
+        .account-body > p,
+        button[type="submit"]:not(.btn-google) {
+            display: none !important;
+        }
+
+        /* Alert Messages */
+        .alert-box {
+            padding: 0.75rem 1rem;
+            border-radius: 10px;
+            margin-bottom: 1rem;
+            font-size: 0.82rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .alert-error {
+            background: rgba(239,68,68,0.1);
+            border: 1px solid rgba(239,68,68,0.25);
+            color: #f87171;
+        }
+        .alert-info {
+            background: rgba(99,102,241,0.1);
+            border: 1px solid rgba(99,102,241,0.25);
+            color: #a5b4fc;
+        }
+
+        /* Bottom note */
+        .bottom-note {
+            text-align: center;
+            margin-top: 1.25rem;
+            font-size: 0.75rem;
+            color: #334155;
+            line-height: 1.6;
+        }
+        .bottom-note a {
+            color: #6366f1;
+            text-decoration: none;
+        }
+        .bottom-note a:hover { text-decoration: underline; }
+
+        /* Lock icon */
+        .lock-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem;
+            margin-top: 1.25rem;
+            font-size: 0.72rem;
+            color: #1e293b;
+        }
+        .lock-row span {
+            color: #334155;
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-blob bg-blob-1"></div>
+    <div class="bg-blob bg-blob-2"></div>
+
+    <div class="wrap">
+        <!-- Brand -->
+        <div class="brand">
+            <span class="brand-emoji">🏪</span>
+            <div class="brand-name">Padmani Stores</div>
+            <div class="brand-sub">Stock Management System</div>
+        </div>
+
+        <div class="card">
+            <!-- Messages -->
+            {% if messages %}
+            {% for msg in messages %}
+            <div class="alert-box alert-error">⚠️ {{ msg }}</div>
+            {% endfor %}
+            {% endif %}
+
+            <!-- Heading -->
+            <div class="heading">Sign in to your account</div>
+            <div class="sub">Use your authorized Google account to access the stock management system.</div>
+
+            <!-- Google Sign-In -->
+            <a href="{% url 'google_login' %}" class="btn-google">
+                <svg class="google-logo" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                </svg>
+                Continue with Google
+            </a>
+
+            <!-- Back to shop selection -->
+            <div class="bottom-note">
+                <a href="/">← Back to shop selection</a>
+            </div>
+        </div>
+
+        <div class="lock-row">
+            <span>🔒 Access restricted to authorized accounts only</span>
+        </div>
+    </div>
+</body>
+</html>
